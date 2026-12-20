@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://msg.allesvoorbitcoin.be; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Is msg working?</title>
+<style>
+  :root { --bg:#141414; --card:#1e1e1e; --t:#e8e8e8; --m:#9a9a9a; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --or:#f7931a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--t); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:32px 16px 40px; }
+  h1 { font-size:22px; margin:0 0 18px; } h1 b { color:var(--or); }
+  .big { display:flex; gap:16px; align-items:center; background:var(--card); border-radius:14px; padding:22px 20px; margin:0 0 14px; border-left:6px solid var(--m); }
+  .big .light { width:28px; height:28px; border-radius:50%; flex:none; background:var(--m); }
+  .big h2 { margin:0; font-size:21px; } .big p { margin:4px 0 0; color:var(--m); font-size:15px; }
+  .ok { border-color:var(--ok); } .ok .light { background:var(--ok); }
+  .warn { border-color:var(--warn); } .warn .light { background:var(--warn); }
+  .bad { border-color:var(--bad); } .bad .light { background:var(--bad); }
+  .note { background:#2a2414; border:1px solid #5c4a1a; border-radius:12px; padding:14px 16px; margin:0 0 14px; white-space:pre-line; }
+  .note b { display:block; color:var(--warn); margin-bottom:4px; }
+  .parts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 14px; }
+  .part { background:var(--card); border-radius:10px; padding:10px 12px; display:flex; gap:10px; align-items:center; font-size:14px; border:0; }
+  .part .light { width:12px; height:12px; border-radius:50%; flex:none; background:var(--m); }
+  .part.ok .light { background:var(--ok); } .part.warn .light { background:var(--warn); } .part.bad .light { background:var(--bad); }
+  .foot { color:var(--m); font-size:13px; }
+  button { background:#2a2a2a; color:var(--t); border:1px solid #3a3a3a; border-radius:8px; padding:6px 12px; font:inherit; font-size:14px; cursor:pointer; }
+  a { color:var(--or); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Is <b>msg</b> working?</h1>
+  <div class="note" id="note" hidden></div>
+  <div class="big" id="big"><span class="light"></span><div><h2>Checking&hellip;</h2><p>One moment.</p></div></div>
+  <div class="parts">
+    <div class="part" id="p-web"><span class="light"></span>Opening msg</div>
+    <div class="part" id="p-db"><span class="light"></span>Logging in &amp; messages</div>
+  </div>
+  <p class="foot"><button type="button" id="again">Check again</button> &nbsp;<span id="when"></span></p>
+  <p class="foot">This page is separate from msg itself, so it keeps working when msg has a problem. Your messages stay encrypted and safe either way; when msg is back, everything is as you left it.</p>
+  <p class="foot"><a href="https://msg.allesvoorbitcoin.be/" rel="noopener">Go to msg</a></p>
+</main>
+<script>
+"use strict";
+var TIMEOUT = 10000, EVERY = 300000; // every 5 minutes, only while the tab is visible
+var MSG = "https://msg.allesvoorbitcoin.be";
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]; }); }
+function timed(url, opt) {
+  var ctl = new AbortController(), t0 = performance.now(), tm = setTimeout(function () { ctl.abort(); }, TIMEOUT);
+  opt = opt || {}; opt.signal = ctl.signal; opt.cache = "no-store"; opt.credentials = "omit"; opt.referrerPolicy = "no-referrer";
+  return fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "t=" + Date.now(), opt)
+    .then(function (r) { clearTimeout(tm); return { r: r, ms: Math.round(performance.now() - t0) }; },
+          function (e) { clearTimeout(tm); throw e; });
+}
+// "ok" | "slow" | "down"
+function checkDb() {
+  return timed(MSG + "/api/status").then(function (x) {
+    return x.r.json().then(function (j) { return j && j.ok && j.db === "ok" ? (x.ms > 4000 ? "slow" : "ok") : "down"; }, function () { return "down"; });
+  }, function () { return "down"; });
+}
+function checkWeb() {
+  return timed(MSG + "/", { mode: "no-cors" }).then(function (x) { return x.ms > 5000 ? "slow" : "ok"; }, function () { return "down"; });
+}
+function part(id, st) { document.getElementById(id).className = "part " + (st === "ok" ? "ok" : st === "slow" ? "warn" : "bad"); }
+function big(cls, title, text) {
+  var el = document.getElementById("big"); el.className = "big " + cls;
+  el.innerHTML = '<span class="light"></span><div><h2>' + title + '</h2><p>' + text + '</p></div>';
+}
+function note() {
+  // the admins' message: the file notice.txt next to this page (empty = no message)
+  return fetch("notice.txt?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.ok ? r.text() : ""; }, function () { return ""; }).then(function (t) {
+    t = (t || "").trim(); var el = document.getElementById("note");
+    if (!t) { el.hidden = true; return; }
+    el.innerHTML = "<b>Message from the msg admins</b>" + esc(t.slice(0, 1000)); el.hidden = false;
+  });
+}
+function run() {
+  note();
+  Promise.all([checkWeb(), checkDb()]).then(function (r) {
+    var web = r[0], db = r[1];
+    part("p-web", web); part("p-db", db === "down" && web === "down" ? "down" : db);
+    if (web === "ok" && db === "ok") big("ok", "msg works normally", "Nothing to worry about.");
+    else if (web === "down" && db === "down") big("bad", "msg can't be reached right now", "Please try again a bit later. If it lasts, the admins will post a message on this page.");
+    else if (db === "down") big("bad", "msg has a problem right now", "msg opens, but logging in and messages don't work at the moment. Please try again a bit later.");
+    else if (web === "down") big("bad", "msg can't be opened right now", "Please try again a bit later. If it lasts, the admins will post a message on this page.");
+    else big("warn", "msg is slow right now", "It works, but things may take longer than usual.");
+    document.getElementById("when").textContent = "Checked at " + new Date().toLocaleTimeString("en-GB", { timeZone: "Europe/Brussels", hour: "2-digit", minute: "2-digit" });
+  });
+}
+document.getElementById("again").onclick = run;
+run(); setInterval(function () { if (!document.hidden) run(); }, EVERY);
+</script>
+</body>
+</html>
