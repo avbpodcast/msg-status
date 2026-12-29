@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://msg.allesvoorbitcoin.be; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://msg.allesvoorbitcoin.be https://allesvoorbitcoin.be https://status.bunny.net; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Is msg working?</title>
 <style>
@@ -28,6 +28,13 @@
   .foot { color:var(--m); font-size:13px; }
   button { background:#2a2a2a; color:var(--t); border:1px solid #3a3a3a; border-radius:8px; padding:6px 12px; font:inherit; font-size:14px; cursor:pointer; }
   a { color:var(--or); }
+  details { margin:0 0 14px; } summary { cursor:pointer; color:var(--or); font-size:15px; padding:8px 0; width:max-content; list-style:none; text-decoration:underline; } summary::-webkit-details-marker { display:none; }
+  .row { display:flex; gap:12px; align-items:center; background:var(--card); border-radius:10px; padding:10px 14px; margin:0 0 6px; font-size:14px; }
+  .row .light { width:12px; height:12px; border-radius:50%; flex:none; background:var(--m); }
+  .row.ok .light { background:var(--ok); } .row.warn .light { background:var(--warn); } .row.bad .light { background:var(--bad); }
+  .row .what { display:block; color:var(--m); font-size:13px; } .row .res { margin-left:auto; text-align:right; font-size:13px; color:var(--m); flex:0 1 auto; max-width:42%; min-width:64px; } .row > div { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+  .row.ok .res { color:var(--ok); } .row.warn .res { color:var(--warn); } .row.bad .res { color:var(--bad); }
+  h3 { font-size:14px; color:var(--m); font-weight:600; margin:16px 0 8px; }
 </style>
 </head>
 <body>
@@ -39,6 +46,12 @@
     <div class="part" id="p-web"><span class="light"></span>Opening msg</div>
     <div class="part" id="p-db"><span class="light"></span>Logging in &amp; messages</div>
   </div>
+  <details id="more"><summary id="moresum">More</summary>
+    <h3>msg</h3><div id="d-msg"></div>
+    <h3>Our main site</h3><div id="d-site"></div>
+    <h3>Hosting services (as reported by bunny.net)</h3><div id="d-host"></div>
+    <p class="foot">Green = works, orange = slow or unclear, red = doesn't work. These tests run from your own browser, so your own internet connection counts too. A problem at the hosting company doesn't always affect msg.</p>
+  </details>
   <p class="foot"><button type="button" id="again">Check again</button> &nbsp;<span id="when"></span></p>
   <p class="foot">This page is separate from msg itself, so it keeps working when msg has a problem. Your messages stay encrypted and safe either way; when msg is back, everything is as you left it.</p>
   <p class="foot"><a href="https://msg.allesvoorbitcoin.be/" rel="noopener">Go to msg</a></p>
@@ -55,14 +68,18 @@ function timed(url, opt) {
     .then(function (r) { clearTimeout(tm); return { r: r, ms: Math.round(performance.now() - t0) }; },
           function (e) { clearTimeout(tm); throw e; });
 }
+var LAST = {}; // measured times and codes of the last check, for "More"
 // "ok" | "slow" | "down"
 function checkDb() {
+  LAST.api = LAST.db = null;
   return timed(MSG + "/api/status").then(function (x) {
-    return x.r.json().then(function (j) { return j && j.ok && j.db === "ok" ? (x.ms > 4000 ? "slow" : "ok") : "down"; }, function () { return "down"; });
+    LAST.api = x.ms;
+    return x.r.json().then(function (j) { LAST.db = j; return j && j.ok && j.db === "ok" ? (x.ms > 4000 ? "slow" : "ok") : "down"; }, function () { return "down"; });
   }, function () { return "down"; });
 }
 function checkWeb() {
-  return timed(MSG + "/", { mode: "no-cors" }).then(function (x) { return x.ms > 5000 ? "slow" : "ok"; }, function () { return "down"; });
+  LAST.web = null;
+  return timed(MSG + "/", { mode: "no-cors" }).then(function (x) { LAST.web = x.ms; return x.ms > 5000 ? "slow" : "ok"; }, function () { return "down"; });
 }
 function part(id, st) { document.getElementById(id).className = "part " + (st === "ok" ? "ok" : st === "slow" ? "warn" : "bad"); }
 function big(cls, title, text) {
@@ -77,10 +94,34 @@ function note() {
     el.innerHTML = "<b>Message from the msg admins</b>" + esc(t.slice(0, 1000)); el.hidden = false;
   });
 }
+// ---- "More": every test one by one. The extra tests only run while it is open
+var RES = null, HOST = ["Bunny Database", "Edge Scripting", "CDN", "Edge Storage", "DNS"], RUN = 0;
+function sec(ms) { return ms < 100 ? "under 0.1 s" : (ms / 1000).toFixed(1) + " s"; }
+function row(st, name, what, res) { return '<div class="row ' + st + '"><span class="light"></span><div>' + esc(name) + '<span class="what">' + esc(what) + '</span></div><span class="res">' + esc(res) + '</span></div>'; }
+function reach(url, slow) { return timed(url, { mode: "no-cors" }).then(function (x) { return { s: x.ms > slow ? "warn" : "ok", t: (x.ms > slow ? "slow, " : "answers, ") + sec(x.ms) }; }, function () { return { s: "bad", t: "no answer" }; }); }
+function put(id, html) { document.getElementById(id).innerHTML = html; }
+function more() {
+  if (!document.getElementById("more").open || !RES) return;
+  var n = ++RUN, web = RES[0], db = RES[1], j = LAST.db, col = { ok: "ok", slow: "warn", down: "bad" };
+  var server = LAST.api === null ? row("bad", "Server", "msg's server answers", "no answer") : row(LAST.api > 4000 ? "warn" : "ok", "Server", "msg's server answers", (LAST.api > 4000 ? "slow, " : "answers, ") + sec(LAST.api));
+  var data = LAST.api === null ? row("", "Database", "needed for logging in and messages", "can't be checked now") : j && j.ok && j.db === "ok" ? row("ok", "Database", "needed for logging in and messages", "works" + (j.ms >= 0 ? ", " + sec(j.ms) : "")) : row("bad", "Database", "needed for logging in and messages", "doesn't work" + (j && j.code ? " (" + String(j.code).slice(0, 40) + ")" : ""));
+  var page = row(col[web], "Website", "msg.allesvoorbitcoin.be opens", web === "down" ? "no answer" : (web === "slow" ? "slow, " : "answers, ") + sec(LAST.web));
+  var app = function (a) { return row(a ? a.s : "", "App files", "the program your browser loads", a ? a.t : "checking\u2026"); };
+  put("d-msg", page + app(null) + server + data);
+  put("d-site", row("", "allesvoorbitcoin.be", "the main site opens", "checking\u2026")); put("d-host", row("", "Hosting services", "", "checking\u2026"));
+  reach(MSG + "/app.js", 5000).then(function (a) { if (n === RUN) put("d-msg", page + app(a) + server + data); });
+  reach("https://allesvoorbitcoin.be/", 5000).then(function (a) { if (n === RUN) put("d-site", row(a.s, "allesvoorbitcoin.be", "the main site opens", a.t)); });
+  timed("https://status.bunny.net/api/v2/summary.json").then(function (x) { return x.r.json(); }).then(function (d) {
+    if (n !== RUN) return; var by = {}; (d.components || []).forEach(function (c) { by[c.name] = c.status; });
+    var what = { "Bunny Database": "keeps accounts and messages", "Edge Scripting": "runs msg's server", "CDN": "delivers the pages", "Edge Storage": "keeps files, photos and videos", "DNS": "finds the address of msg" };
+    put("d-host", HOST.map(function (h) { var st = by[h] || "unknown"; return row(st === "operational" ? "ok" : st === "major_outage" ? "bad" : "warn", h, what[h], st === "operational" ? "works" : st.replace(/_/g, " ")); }).join("")
+      + (d.incidents || []).slice(0, 3).map(function (i) { return row("", "Notice from bunny.net", String(i.name).slice(0, 140), String(i.status || "").replace(/_/g, " ").slice(0, 30)); }).join(""));
+  }).catch(function () { if (n === RUN) put("d-host", row("warn", "Hosting services", "status.bunny.net", "can't be read now")); });
+}
 function run() {
   note();
   Promise.all([checkWeb(), checkDb()]).then(function (r) {
-    var web = r[0], db = r[1];
+    var web = r[0], db = r[1]; RES = r; more();
     part("p-web", web); part("p-db", db === "down" && web === "down" ? "down" : db);
     if (web === "ok" && db === "ok") big("ok", "msg works normally", "Nothing to worry about.");
     else if (web === "down" && db === "down") big("bad", "msg can't be reached right now", "Please try again a bit later. If it lasts, the admins will post a message on this page.");
@@ -91,6 +132,7 @@ function run() {
   });
 }
 document.getElementById("again").onclick = run;
+document.getElementById("more").addEventListener("toggle", function () { document.getElementById("moresum").textContent = this.open ? "Less" : "More"; more(); });
 run(); setInterval(function () { if (!document.hidden) run(); }, EVERY);
 </script>
 </body>
